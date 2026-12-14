@@ -243,7 +243,9 @@ const PRESIDENTS_DATA = [
   imageUrl: PRESIDENT_IMAGES[p.num - 1]
 }));
 
-// Human Calendar Data
+const PRESIDENTS_BY_NUM = Object.fromEntries(PRESIDENTS_DATA.map(p => [p.num, p]));
+
+// Human Calendar Data (LOCKED — Speed Math Section)
 const HC_CENTURIES = [
   { label: "2000", accepted: ["-2"], displayAnswer: "-2" },
   { label: "1900", accepted: ["-1"], displayAnswer: "-1" },
@@ -377,7 +379,7 @@ const MATH_CHOICES = [
 ];
 
 // ==========================================
-// 2. HELPERS, SCORING & PRELOADER
+// 2. HELPERS, SCORING & SMART IMAGE LOADERS
 // ==========================================
 
 const getOrdinal = (n) => {
@@ -417,6 +419,7 @@ function preloadImageUrl(url) {
   if (!url || preloadedUrls.has(url)) return;
   preloadedUrls.add(url);
   const img = new Image();
+  img.referrerPolicy = 'no-referrer';
   img.src = url;
 }
 
@@ -466,6 +469,70 @@ function SmartImage({ src, alt, className, fallbackEmoji, emojiClassName }) {
   );
 }
 
+// President Portrait Loader:
+// 1. Tries your local /presidents/ folder first (supports 1.jpg, 1.png, 1.jpeg, 1.webp, or President Name)
+// 2. Falls back to the Wikimedia URL with referrerPolicy="no-referrer" (fixes Wikimedia hotlink blocks)
+// 3. Never spoils the answer if all sources fail
+function PresidentPortrait({ num, correctName, imageUrl, className }) {
+  const pres = num ? PRESIDENTS_BY_NUM[num] : null;
+  const resolvedName = correctName || pres?.correctName || '';
+  const resolvedUrl = imageUrl || pres?.imageUrl || '';
+
+  const candidates = [];
+  if (num) {
+    const padded = String(num).padStart(2, '0');
+    candidates.push(`/presidents/${num}.jpg`);
+    candidates.push(`/presidents/${num}.png`);
+    candidates.push(`/presidents/${num}.jpeg`);
+    candidates.push(`/presidents/${num}.webp`);
+    if (padded !== String(num)) {
+      candidates.push(`/presidents/${padded}.jpg`);
+      candidates.push(`/presidents/${padded}.png`);
+    }
+  }
+  if (resolvedName) {
+    const encodedName = encodeURIComponent(resolvedName);
+    candidates.push(`/presidents/${encodedName}.jpg`);
+    candidates.push(`/presidents/${encodedName}.png`);
+    const lastWord = resolvedName.split(' ').pop();
+    if (lastWord) {
+      candidates.push(`/presidents/${encodeURIComponent(lastWord)}.jpg`);
+      candidates.push(`/presidents/${encodeURIComponent(lastWord)}.png`);
+    }
+  }
+  if (resolvedUrl) {
+    candidates.push(resolvedUrl);
+  }
+
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [num, resolvedName, resolvedUrl]);
+
+  const activeSrc = candidates[idx];
+
+  if (!activeSrc) {
+    return (
+      <div className={`${className} flex flex-col items-center justify-center bg-[#F5F3FA] text-[#845BA6] p-4 text-center select-none`}>
+        <User size={56} className="opacity-50 mb-2" />
+        <span className="text-sm font-bold">Portrait Loading Error</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={activeSrc}
+      alt="President Portrait"
+      loading="eager"
+      referrerPolicy="no-referrer"
+      className={className}
+      onError={() => setIdx((prev) => prev + 1)}
+    />
+  );
+}
+
 // ==========================================
 // 3. PROFILE PORTRAIT AVATARS (7 CHARACTERS)
 // ==========================================
@@ -492,17 +559,13 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#12345B" />
           <path d="M12 72 A38 38 0 0 0 88 64" fill="none" stroke="#9ACA3C" strokeWidth="11" strokeLinecap="round" />
-          {/* Striped horns */}
           <polygon points="8,36 28,26 24,48" fill="#FCAF17" />
           <line x1="15" y1="32" x2="18" y2="43" stroke="#276F8B" strokeWidth="4" />
           <polygon points="92,36 72,26 76,48" fill="#FCAF17" />
           <line x1="85" y1="32" x2="82" y2="43" stroke="#276F8B" strokeWidth="4" />
-          {/* Blue fuzzy head */}
           <circle cx="50" cy="48" r="28" fill="#27AAE1" />
           <ellipse cx="50" cy="24" rx="16" ry="12" fill="#1B8CC4" />
-          {/* Yellow face */}
           <path d="M26,48 C26,32 42,32 50,42 C58,32 74,32 74,48 C74,66 63,74 50,74 C37,74 26,66 26,48 Z" fill="#FFE119" />
-          {/* Eyes */}
           <circle cx="38" cy="52" r="9" fill="#FFFFFF" stroke="#1B5E8A" strokeWidth="1.5" />
           <circle cx="40" cy="52" r="5" fill="#1B8CC4" />
           <circle cx="40" cy="52" r="2.5" fill="#0B2540" />
@@ -511,7 +574,6 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
           <circle cx="60" cy="52" r="5" fill="#1B8CC4" />
           <circle cx="60" cy="52" r="2.5" fill="#0B2540" />
           <circle cx="57" cy="49" r="2" fill="#FFFFFF" />
-          {/* Cheeks & Smile */}
           <ellipse cx="30" cy="62" rx="5" ry="3.5" fill="#FF8C1A" opacity="0.85" />
           <ellipse cx="70" cy="62" rx="5" ry="3.5" fill="#FF8C1A" opacity="0.85" />
           <path d="M44 63 Q50 68 56 63" fill="none" stroke="#8C4A00" strokeWidth="2.5" strokeLinecap="round" />
@@ -521,17 +583,12 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
       {id === 'sunny-orange' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#FFF4D6" />
-          {/* Swirl hair */}
           <path d="M50,10 C75,10 82,34 80,55 C78,76 66,88 50,88 C34,88 22,76 20,55 C18,35 30,26 36,20 C26,18 28,8 50,10 Z" fill="#FF9900" />
-          {/* Ears */}
           <polygon points="24,38 30,26 38,34" fill="#FFAA00" />
           <polygon points="76,38 70,26 62,34" fill="#FFAA00" />
-          {/* Face */}
           <path d="M26,56 C26,38 42,38 50,48 C58,38 74,38 74,56 C74,73 63,82 50,82 C37,82 26,73 26,56 Z" fill="#FFE633" />
-          {/* Happy closed eyes */}
           <path d="M34 57 Q40 50 45 57" fill="none" stroke="#6B3400" strokeWidth="3.2" strokeLinecap="round" />
           <path d="M55 57 Q60 50 66 57" fill="none" stroke="#6B3400" strokeWidth="3.2" strokeLinecap="round" />
-          {/* Nose & Big Smile */}
           <ellipse cx="50" cy="61" rx="3" ry="2" fill="#6B3400" />
           <path d="M39 66 Q50 80 61 66 Z" fill="#8A2B00" />
           <path d="M44 73 Q50 78 56 73 Z" fill="#FF6B4A" />
@@ -544,17 +601,14 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#EAF7FD" />
           <ellipse cx="50" cy="90" rx="22" ry="5" fill="#27AAE1" />
-          {/* Egg body */}
           <path d="M50,14 C72,14 80,45 78,66 C76,82 65,88 50,88 C35,88 24,82 22,66 C20,45 28,14 50,14 Z" fill="#FFF3E0" stroke="#1E1812" strokeWidth="4" />
           <ellipse cx="40" cy="28" rx="6" ry="3" transform="rotate(-30 40 28)" fill="#FFFFFF" />
-          {/* Eyes */}
           <circle cx="39" cy="52" r="8" fill="#FFFFFF" stroke="#1E1812" strokeWidth="3" />
           <circle cx="40" cy="53" r="5" fill="#1E1812" />
           <circle cx="42" cy="50" r="2" fill="#FFFFFF" />
           <circle cx="61" cy="52" r="8" fill="#FFFFFF" stroke="#1E1812" strokeWidth="3" />
           <circle cx="60" cy="53" r="5" fill="#1E1812" />
           <circle cx="62" cy="50" r="2" fill="#FFFFFF" />
-          {/* Cheeks & Smile */}
           <ellipse cx="30" cy="63" rx="5" ry="3.5" fill="#F6A294" />
           <ellipse cx="70" cy="63" rx="5" ry="3.5" fill="#F6A294" />
           <path d="M42 63 Q50 75 58 63 Z" fill="#1E1812" />
@@ -565,23 +619,17 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
       {id === 'explorer' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#FEECEC" />
-          {/* Red hoodie shoulders */}
           <path d="M22,96 C22,74 34,68 50,68 C66,68 78,74 78,96 Z" fill="#E63B2E" stroke="#1E1812" strokeWidth="4" />
           <path d="M36,70 Q50,82 64,70" fill="none" stroke="#1E1812" strokeWidth="3" />
-          {/* Hair back */}
           <circle cx="50" cy="44" r="28" fill="#6E3B1D" stroke="#1E1812" strokeWidth="4" />
-          {/* Face */}
           <circle cx="50" cy="49" r="22" fill="#FBBF84" stroke="#1E1812" strokeWidth="3.5" />
-          {/* Bangs */}
           <path d="M26,44 C28,24 68,20 74,44 C64,34 40,34 26,44 Z" fill="#6E3B1D" stroke="#1E1812" strokeWidth="3" />
-          {/* Eyes */}
           <circle cx="41" cy="50" r="5.5" fill="#FFFFFF" stroke="#1E1812" strokeWidth="2.5" />
           <circle cx="42" cy="50" r="3.2" fill="#1E1812" />
           <circle cx="43" cy="48.5" r="1.2" fill="#FFFFFF" />
           <circle cx="59" cy="50" r="5.5" fill="#FFFFFF" stroke="#1E1812" strokeWidth="2.5" />
           <circle cx="58" cy="50" r="3.2" fill="#1E1812" />
           <circle cx="59" cy="48.5" r="1.2" fill="#FFFFFF" />
-          {/* Smile */}
           <path d="M43 60 Q50 66 57 60" fill="none" stroke="#1E1812" strokeWidth="3" strokeLinecap="round" />
         </svg>
       )}
@@ -589,15 +637,12 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
       {id === 'gift-box' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#FFF7D6" />
-          {/* Red bow */}
           <ellipse cx="38" cy="24" rx="14" ry="9" transform="rotate(-20 38 24)" fill="#E63229" stroke="#1E1812" strokeWidth="3.5" />
           <ellipse cx="62" cy="24" rx="14" ry="9" transform="rotate(20 62 24)" fill="#E63229" stroke="#1E1812" strokeWidth="3.5" />
           <circle cx="50" cy="27" r="6" fill="#E63229" stroke="#1E1812" strokeWidth="3" />
-          {/* Box */}
           <rect x="20" y="34" width="60" height="52" rx="6" fill="#FCAF17" stroke="#1E1812" strokeWidth="4" />
           <rect x="16" y="32" width="68" height="14" rx="4" fill="#FFD13B" stroke="#1E1812" strokeWidth="4" />
           <rect x="44" y="32" width="12" height="54" fill="#E63229" stroke="#1E1812" strokeWidth="3" />
-          {/* Face */}
           <circle cx="37" cy="58" r="7" fill="#FFFFFF" stroke="#1E1812" strokeWidth="3" />
           <circle cx="38" cy="58" r="3.8" fill="#1E1812" />
           <circle cx="63" cy="58" r="7" fill="#FFFFFF" stroke="#1E1812" strokeWidth="3" />
@@ -609,16 +654,12 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
       {id === 'grass-cube' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#EFF9E0" />
-          {/* Dirt block */}
           <rect x="18" y="24" width="64" height="62" rx="8" fill="#9A5B2C" stroke="#1E1812" strokeWidth="4" />
-          {/* Grass top */}
           <path d="M18,32 C18,24 22,20 30,20 L70,20 C78,20 82,24 82,32 L82,42 Q74,50 66,42 Q58,50 50,42 Q42,50 34,42 Q26,50 18,42 Z" fill="#9ACA3C" stroke="#1E1812" strokeWidth="4" />
-          {/* Eyes */}
           <circle cx="39" cy="58" r="7.5" fill="#FFFFFF" stroke="#1E1812" strokeWidth="3" />
           <circle cx="40" cy="58" r="4.2" fill="#1E1812" />
           <circle cx="61" cy="58" r="7.5" fill="#FFFFFF" stroke="#1E1812" strokeWidth="3" />
           <circle cx="60" cy="58" r="4.2" fill="#1E1812" />
-          {/* Smile */}
           <path d="M42 71 Q50 81 58 71 Z" fill="#1E1812" />
           <path d="M46 76 Q50 80 54 76 Z" fill="#F07A65" />
         </svg>
@@ -627,19 +668,14 @@ function ProfileAvatar({ avatarId = 'memo-blue', size = 48, className = '' }) {
       {id === 'saturn' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <rect width="100" height="100" fill="#FFF1DE" />
-          {/* Back ring */}
           <ellipse cx="50" cy="54" rx="44" ry="14" fill="none" stroke="#C96A2B" strokeWidth="8" />
-          {/* Planet */}
           <circle cx="50" cy="50" r="28" fill="#F9BE62" stroke="#1E1812" strokeWidth="4" />
-          {/* Front ring */}
           <path d="M8,54 A42,14 0 0,0 92,54" fill="none" stroke="#D97430" strokeWidth="9" strokeLinecap="round" />
           <path d="M8,54 A42,14 0 0,0 92,54" fill="none" stroke="#1E1812" strokeWidth="2.5" strokeLinecap="round" />
-          {/* Eyes */}
           <circle cx="40" cy="43" r="6.5" fill="#FFFFFF" stroke="#1E1812" strokeWidth="2.8" />
           <circle cx="41" cy="43" r="3.5" fill="#1E1812" />
           <circle cx="60" cy="43" r="6.5" fill="#FFFFFF" stroke="#1E1812" strokeWidth="2.8" />
           <circle cx="59" cy="43" r="3.5" fill="#1E1812" />
-          {/* Smile */}
           <path d="M43 53 Q50 61 57 53 Z" fill="#1E1812" />
         </svg>
       )}
@@ -781,7 +817,6 @@ function ArcadeProfileOverlay({
         )}
 
         <div className="flex flex-col items-center text-center">
-          {/* Profile Picture Button */}
           {profile ? (
             <button
               type="button"
@@ -913,13 +948,18 @@ function ArcadeProfileOverlay({
 }
 
 // ==========================================
-// 5. LOCAL LIVE ROOM STORAGE (CROSS-TAB + IN-MEMORY)
+// 5. LIVE ROOM ENGINE (CROSS-DEVICE CLOUD RELAY + LOCAL SYNC)
 // ==========================================
 
 const MEMORY_ROOMS = {};
+const LIVE_CLOUD_RELAY = 'https://ntfy.sh';
 
 function getRoomKey(pin) {
   return `memoquiz_live_room_${pin}`;
+}
+
+function getCloudTopic(pin) {
+  return `memoquiz_live_v3_${String(pin).trim()}`;
 }
 
 function getLocalRoom(pin) {
@@ -951,6 +991,90 @@ function setLocalRoom(pin, roomObj) {
   }
 }
 
+// Build a compact snapshot (< 2KB) so phones/laptops sync fast over HTTPS
+function createCompactBroadcast(room) {
+  const activeQ = room.questions?.[room.currentIndex] || null;
+  return {
+    pin: room.pin,
+    hostName: room.hostName,
+    categoryId: room.categoryId,
+    categoryTitle: room.categoryTitle,
+    timeLimit: room.timeLimit,
+    status: room.status,
+    currentIndex: room.currentIndex,
+    totalQuestions: room.questions ? room.questions.length : room.totalQuestions || 0,
+    phaseEndsAt: room.phaseEndsAt,
+    questionStartedAt: room.questionStartedAt,
+    currentQuestion: activeQ
+      ? {
+          id: activeQ.id,
+          tier: activeQ.tier,
+          inputType: activeQ.inputType,
+          prompt: activeQ.prompt,
+          presNum: activeQ.presNum || null,
+          ordinalNum: activeQ.ordinalNum || null,
+          options: activeQ.options || null,
+          correctIndex: activeQ.correctIndex ?? null,
+          acceptedAnswers: activeQ.acceptedAnswers || null,
+          acceptedOrders: activeQ.acceptedOrders || null,
+          correctDisplay: activeQ.correctDisplay
+        }
+      : null,
+    players: (room.players || []).map((p) => ({
+      userId: p.userId,
+      displayName: p.displayName,
+      avatarId: p.avatarId,
+      score: p.score || 0,
+      lastPoints: p.lastPoints || 0,
+      lastCorrect: Boolean(p.lastCorrect),
+      lastAnsweredIndex: p.lastAnsweredIndex ?? -1,
+      isBot: Boolean(p.isBot)
+    })),
+    updatedAt: Date.now()
+  };
+}
+
+async function publishCloudEvent(pin, payload) {
+  if (!pin) return false;
+  try {
+    const res = await fetch(`${LIVE_CLOUD_RELAY}/${getCloudTopic(pin)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    return res.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function fetchCloudMessages(pin, since = '30m') {
+  if (!pin) return [];
+  try {
+    const res = await fetch(`${LIVE_CLOUD_RELAY}/${getCloudTopic(pin)}/json?poll=1&since=${since}`, {
+      cache: 'no-store'
+    });
+    if (!res.ok) return [];
+    const text = await res.text();
+    if (!text.trim()) return [];
+    const messages = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const envelope = JSON.parse(line);
+        if (envelope.event === 'message' && envelope.message) {
+          const parsed = JSON.parse(envelope.message);
+          messages.push({ id: envelope.id, time: envelope.time, payload: parsed });
+        }
+      } catch (e) {
+        // skip malformed lines
+      }
+    }
+    return messages;
+  } catch (e) {
+    return [];
+  }
+}
+
 function buildLiveQuestions(categoryId) {
   if (categoryId === 'presidents-who-knows-most') {
     const pool = [...PRESIDENTS_DATA].sort(() => Math.random() - 0.5).slice(0, 25);
@@ -966,6 +1090,7 @@ function buildLiveQuestions(categoryId) {
           tier: 'Easy',
           inputType: 'mc',
           prompt: 'Who is this President?',
+          presNum: pres.num,
           imageUrl: pres.imageUrl,
           options,
           correctIndex: options.indexOf(pres.correctName),
@@ -977,6 +1102,7 @@ function buildLiveQuestions(categoryId) {
           tier: 'Medium',
           inputType: 'type-name',
           prompt: `Who was the ${getOrdinal(pres.num)} President?`,
+          presNum: pres.num,
           ordinalNum: pres.num,
           acceptedAnswers: pres.answers,
           correctDisplay: pres.correctName
@@ -987,6 +1113,7 @@ function buildLiveQuestions(categoryId) {
           tier: 'Hard',
           inputType: 'type-both',
           prompt: 'Identify Order # and Name!',
+          presNum: pres.num,
           imageUrl: pres.imageUrl,
           acceptedAnswers: pres.answers,
           acceptedOrders: pres.altOrders || [pres.num],
@@ -1143,23 +1270,53 @@ function AdminPortalModal({
 function JoinLiveModal({ isOpen, onClose, onJoinPin }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setError('');
+      setIsConnecting(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const clean = pin.trim();
-    if (clean.length < 4) {
+    if (clean.length < 6) {
       setError('Enter the 6-digit Quiz PIN.');
       return;
     }
-    const room = getLocalRoom(clean);
-    if (!room) {
-      setError('Quiz PIN not found on this browser. Start a Host room in another tab first!');
+
+    setError('');
+    setIsConnecting(true);
+
+    // 1. Check same-browser local storage first
+    const localRoom = getLocalRoom(clean);
+    if (localRoom) {
+      setIsConnecting(false);
+      onJoinPin(clean, localRoom);
       return;
     }
-    setError('');
-    onJoinPin(clean);
+
+    // 2. Check cross-device live cloud relay
+    const messages = await fetchCloudMessages(clean, '30m');
+    let latestState = null;
+    for (const msg of messages) {
+      if (msg.payload?.type === 'state' && msg.payload.room) {
+        latestState = msg.payload.room;
+      }
+    }
+
+    setIsConnecting(false);
+
+    if (!latestState) {
+      setError('Quiz PIN not found. Make sure the Host has opened the lobby and check the 6 digits!');
+      return;
+    }
+
+    onJoinPin(clean, latestState);
   };
 
   return (
@@ -1186,13 +1343,15 @@ function JoinLiveModal({ isOpen, onClose, onJoinPin }) {
             placeholder="000000"
             className="w-full text-center text-4xl font-black tracking-[0.25em] text-[#583F99] bg-[#F8F6FC] border-2 border-[#27AAE1]/50 rounded-2xl py-4 focus:outline-none focus:border-[#27AAE1]"
             autoFocus
+            disabled={isConnecting}
           />
           {error && <div className="text-rose-500 font-bold text-sm">{error}</div>}
           <button
             type="submit"
-            className="w-full bg-[#9ACA3C] hover:bg-[#8BB932] text-white font-bold text-2xl py-3.5 rounded-2xl border-b-8 border-[#759E25] active:border-b-0 transition-all uppercase tracking-wider mt-1"
+            disabled={isConnecting}
+            className="w-full bg-[#9ACA3C] hover:bg-[#8BB932] disabled:bg-gray-300 text-white font-bold text-2xl py-3.5 rounded-2xl border-b-8 border-[#759E25] disabled:border-gray-400 active:border-b-0 transition-all uppercase tracking-wider mt-1"
           >
-            Join Now
+            {isConnecting ? 'Connecting...' : 'Join Now'}
           </button>
         </form>
       </div>
@@ -1261,10 +1420,18 @@ export default function App() {
   const [liveCountdown, setLiveCountdown] = useState(0);
   const [liveTypeName, setLiveTypeName] = useState('');
   const [liveTypeOrder, setLiveTypeOrder] = useState('');
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const [studentAnsweredIdx, setStudentAnsweredIdx] = useState(-1);
 
+  const roomDataRef = useRef(null);
+  const processedEventIdsRef = useRef(new Set());
   const inputRef = useRef(null);
   const orderRef = useRef(null);
   const nameRef = useRef(null);
+
+  useEffect(() => {
+    roomDataRef.current = roomData;
+  }, [roomData]);
 
   // Restore playful MemoQuiz font globally across all screens
   useEffect(() => {
@@ -1365,19 +1532,147 @@ export default function App() {
     }
   }, [route]);
 
-  // Sync Live Room across tabs / local polling
+  // Helper for Host to save locally AND broadcast to all connected phones/laptops
+  const broadcastHostRoom = useCallback((pin, nextRoom) => {
+    setLocalRoom(pin, nextRoom);
+    setRoomData(nextRoom);
+    roomDataRef.current = nextRoom;
+    publishCloudEvent(pin, {
+      type: 'state',
+      room: createCompactBroadcast(nextRoom)
+    }).then((ok) => {
+      if (ok) setCloudConnected(true);
+    });
+  }, []);
+
+  // HOST: Poll for incoming Student Joins & Answers from phones/laptops + same-browser tabs
   useEffect(() => {
-    if (!roomPin || (route !== 'live-host' && route !== 'live-student')) return;
-    const sync = () => {
-      const latest = getLocalRoom(roomPin);
-      if (latest) setRoomData(latest);
+    if (!roomPin || route !== 'live-host') return;
+    let cancelled = false;
+
+    const pollHostEvents = async () => {
+      const current = roomDataRef.current;
+      if (!current || cancelled) return;
+
+      const messages = await fetchCloudMessages(roomPin, '30m');
+      if (cancelled || messages.length === 0) return;
+
+      let changed = false;
+      let nextPlayers = [...(current.players || [])];
+
+      for (const msg of messages) {
+        if (processedEventIdsRef.current.has(msg.id)) continue;
+        const p = msg.payload;
+        if (!p || p.type === 'state') {
+          processedEventIdsRef.current.add(msg.id);
+          continue;
+        }
+
+        if (p.type === 'join' && p.player?.userId) {
+          processedEventIdsRef.current.add(msg.id);
+          const exists = nextPlayers.some((pl) => pl.userId === p.player.userId);
+          if (!exists) {
+            nextPlayers.push({
+              userId: p.player.userId,
+              displayName: p.player.displayName || 'Student',
+              avatarId: p.player.avatarId || 'memo-blue',
+              score: 0,
+              lastPoints: 0,
+              lastCorrect: false,
+              lastAnsweredIndex: -1,
+              isBot: false
+            });
+            changed = true;
+          }
+        } else if (p.type === 'answer' && p.userId) {
+          processedEventIdsRef.current.add(msg.id);
+          const idx = nextPlayers.findIndex((pl) => pl.userId === p.userId);
+          if (idx === -1) {
+            nextPlayers.push({
+              userId: p.userId,
+              displayName: p.displayName || 'Student',
+              avatarId: p.avatarId || 'memo-blue',
+              score: p.earned || 0,
+              lastPoints: p.earned || 0,
+              lastCorrect: Boolean(p.isCorrect),
+              lastAnsweredIndex: p.questionIndex,
+              isBot: false
+            });
+            changed = true;
+          } else if (nextPlayers[idx].lastAnsweredIndex !== p.questionIndex) {
+            nextPlayers[idx] = {
+              ...nextPlayers[idx],
+              score: (nextPlayers[idx].score || 0) + (p.earned || 0),
+              lastPoints: p.earned || 0,
+              lastCorrect: Boolean(p.isCorrect),
+              lastAnsweredIndex: p.questionIndex
+            };
+            changed = true;
+          }
+        }
+      }
+
+      if (changed && !cancelled) {
+        const updated = { ...roomDataRef.current, players: nextPlayers };
+        broadcastHostRoom(roomPin, updated);
+      }
     };
-    sync();
-    const interval = setInterval(sync, 400);
-    window.addEventListener('storage', sync);
+
+    pollHostEvents();
+    const interval = setInterval(pollHostEvents, 1200);
     return () => {
+      cancelled = true;
       clearInterval(interval);
-      window.removeEventListener('storage', sync);
+    };
+  }, [roomPin, route, broadcastHostRoom]);
+
+  // STUDENT: Poll for Host state updates from cloud relay + localStorage
+  useEffect(() => {
+    if (!roomPin || route !== 'live-student') return;
+    let cancelled = false;
+
+    const pollStudentState = async () => {
+      // Check localStorage first (instant for same-browser tabs)
+      const local = getLocalRoom(roomPin);
+      if (local && !cancelled) {
+        setRoomData((prev) => {
+          if (!prev || (local.updatedAt || 0) >= (prev.updatedAt || 0)) return local;
+          return prev;
+        });
+      }
+
+      // Also check cloud relay (for phones/laptops on separate devices)
+      const messages = await fetchCloudMessages(roomPin, '30m');
+      if (cancelled || messages.length === 0) return;
+
+      let latestState = null;
+      for (const msg of messages) {
+        if (msg.payload?.type === 'state' && msg.payload.room) {
+          latestState = msg.payload.room;
+        }
+      }
+
+      if (latestState && !cancelled) {
+        setRoomData((prev) => {
+          if (!prev || (latestState.updatedAt || 0) >= (prev.updatedAt || 0)) {
+            return latestState;
+          }
+          return prev;
+        });
+      }
+    };
+
+    pollStudentState();
+    const interval = setInterval(pollStudentState, 1100);
+    const onStorage = () => {
+      const local = getLocalRoom(roomPin);
+      if (local) setRoomData(local);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('storage', onStorage);
     };
   }, [roomPin, route]);
 
@@ -1390,24 +1685,23 @@ export default function App() {
     }
 
     const tick = () => {
-      const remaining = Math.max(0, Math.ceil((roomData.phaseEndsAt - Date.now()) / 1000));
+      const current = roomDataRef.current;
+      if (!current) return;
+      const remaining = Math.max(0, Math.ceil((current.phaseEndsAt - Date.now()) / 1000));
       setLiveCountdown(remaining);
 
-      if (route === 'live-host' && Date.now() >= roomData.phaseEndsAt) {
-        if (roomData.status === 'intro') {
+      if (route === 'live-host' && Date.now() >= current.phaseEndsAt) {
+        if (current.status === 'intro') {
           const updated = {
-            ...roomData,
+            ...current,
             status: 'question',
             questionStartedAt: Date.now(),
-            phaseEndsAt: Date.now() + (roomData.timeLimit || 10) * 1000
+            phaseEndsAt: Date.now() + (current.timeLimit || 10) * 1000
           };
-          setLocalRoom(roomPin, updated);
-          setRoomData(updated);
-        } else if (roomData.status === 'question') {
-          // Simulate demo bot answers before reveal
-          const q = roomData.questions[roomData.currentIndex];
-          const updatedPlayers = (roomData.players || []).map((pl) => {
-            if (!pl.isBot || pl.lastAnsweredIndex === roomData.currentIndex) return pl;
+          broadcastHostRoom(roomPin, updated);
+        } else if (current.status === 'question') {
+          const updatedPlayers = (current.players || []).map((pl) => {
+            if (!pl.isBot || pl.lastAnsweredIndex === current.currentIndex) return pl;
             const botCorrect = Math.random() < 0.72;
             const botTime = 1.2 + Math.random() * 7.5;
             const earned = botCorrect ? calculateQuestionPoints(botTime, 0) : 0;
@@ -1416,16 +1710,15 @@ export default function App() {
               score: (pl.score || 0) + earned,
               lastPoints: earned,
               lastCorrect: botCorrect,
-              lastAnsweredIndex: roomData.currentIndex
+              lastAnsweredIndex: current.currentIndex
             };
           });
           const updated = {
-            ...roomData,
+            ...current,
             status: 'reveal',
             players: updatedPlayers
           };
-          setLocalRoom(roomPin, updated);
-          setRoomData(updated);
+          broadcastHostRoom(roomPin, updated);
         }
       }
     };
@@ -1433,7 +1726,13 @@ export default function App() {
     tick();
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
-  }, [roomData, route, roomPin]);
+  }, [roomData?.status, roomData?.currentIndex, route, roomPin, broadcastHostRoom]);
+
+  // Clear student typed inputs when moving to a new live question
+  useEffect(() => {
+    setLiveTypeName('');
+    setLiveTypeOrder('');
+  }, [roomData?.currentIndex]);
 
   // ==========================================
   // 8. SOLO QUIZ INITIALIZATION & HANDLERS
@@ -1591,13 +1890,11 @@ export default function App() {
       });
 
       if (quizConfig.mode === 'test') {
-        // Test mode: no point subtraction, move on immediately
         setTimeout(() => {
           setFlashState(null);
           pickNextQuestion(availableQuestions);
         }, 280);
       } else {
-        // Practice mode: retry until correct
         setTimeout(() => {
           setFlashState(null);
           setInputValue('');
@@ -1762,6 +2059,9 @@ export default function App() {
   const handleCreateLiveRoom = (categoryId, categoryTitle) => {
     const pin = String(Math.floor(100000 + Math.random() * 900000));
     const questions = buildLiveQuestions(categoryId);
+    processedEventIdsRef.current = new Set();
+    setCloudConnected(false);
+
     const newRoom = {
       pin,
       hostName: adminUser?.displayName || 'Mr.Moon',
@@ -1770,23 +2070,26 @@ export default function App() {
       timeLimit: liveTimeLimit,
       status: 'lobby',
       currentIndex: 0,
+      totalQuestions: questions.length,
       phaseEndsAt: 0,
       questionStartedAt: 0,
       questions,
-      players: []
+      players: [],
+      updatedAt: Date.now()
     };
-    setLocalRoom(pin, newRoom);
+
     setRoomPin(pin);
-    setRoomData(newRoom);
+    broadcastHostRoom(pin, newRoom);
     setRoute('live-host');
   };
 
   const handleAddDemoStudents = () => {
-    if (!roomData || !roomPin) return;
+    const current = roomDataRef.current;
+    if (!current || !roomPin) return;
     const demoNames = ['Maya', 'Leo', 'Chloe', 'Noah', 'Zoe'];
-    const existingIds = new Set((roomData.players || []).map((p) => p.userId));
+    const existingNames = new Set((current.players || []).map((p) => p.displayName));
     const additions = demoNames
-      .filter((_, idx) => !existingIds.has(`bot_${idx}`))
+      .filter((name) => !existingNames.has(name))
       .slice(0, 3)
       .map((name, idx) => ({
         userId: `bot_${Date.now()}_${idx}`,
@@ -1798,76 +2101,90 @@ export default function App() {
         lastAnsweredIndex: -1,
         isBot: true
       }));
-    const updated = { ...roomData, players: [...(roomData.players || []), ...additions] };
-    setLocalRoom(roomPin, updated);
-    setRoomData(updated);
+    const updated = { ...current, players: [...(current.players || []), ...additions], updatedAt: Date.now() };
+    broadcastHostRoom(roomPin, updated);
   };
 
   const handleHostStartOrNext = () => {
-    if (!roomData || !roomPin) return;
-    if (roomData.status === 'lobby') {
+    const current = roomDataRef.current;
+    if (!current || !roomPin) return;
+    if (current.status === 'lobby') {
       const updated = {
-        ...roomData,
+        ...current,
         status: 'intro',
         currentIndex: 0,
-        phaseEndsAt: Date.now() + 3000
+        phaseEndsAt: Date.now() + 3000,
+        updatedAt: Date.now()
       };
-      setLocalRoom(roomPin, updated);
-      setRoomData(updated);
-    } else if (roomData.status === 'reveal') {
-      const updated = { ...roomData, status: 'leaderboard' };
-      setLocalRoom(roomPin, updated);
-      setRoomData(updated);
-    } else if (roomData.status === 'leaderboard') {
-      const nextIdx = roomData.currentIndex + 1;
-      if (nextIdx >= roomData.questions.length) {
-        const updated = { ...roomData, status: 'podium' };
-        setLocalRoom(roomPin, updated);
-        setRoomData(updated);
+      broadcastHostRoom(roomPin, updated);
+    } else if (current.status === 'reveal') {
+      const updated = { ...current, status: 'leaderboard', updatedAt: Date.now() };
+      broadcastHostRoom(roomPin, updated);
+    } else if (current.status === 'leaderboard') {
+      const nextIdx = current.currentIndex + 1;
+      if (nextIdx >= current.questions.length) {
+        const updated = { ...current, status: 'podium', updatedAt: Date.now() };
+        broadcastHostRoom(roomPin, updated);
       } else {
         const updated = {
-          ...roomData,
+          ...current,
           status: 'intro',
           currentIndex: nextIdx,
-          phaseEndsAt: Date.now() + 3000
+          phaseEndsAt: Date.now() + 3000,
+          updatedAt: Date.now()
         };
-        setLocalRoom(roomPin, updated);
-        setRoomData(updated);
+        broadcastHostRoom(roomPin, updated);
       }
     }
   };
 
-  const handleJoinLiveRoom = (pin) => {
-    const room = getLocalRoom(pin);
+  const handleJoinLiveRoom = (pin, initialRoom) => {
+    const room = initialRoom || getLocalRoom(pin);
     if (!room) return;
-    const players = room.players || [];
-    if (!players.some((p) => p.userId === localUserId)) {
-      players.push({
-        userId: localUserId,
-        displayName: profile?.displayName || 'Student',
-        avatarId: profile?.avatarId || 'memo-blue',
-        score: 0,
-        lastPoints: 0,
-        lastCorrect: false,
-        lastAnsweredIndex: -1,
-        isBot: false
-      });
-      const updated = { ...room, players };
-      setLocalRoom(pin, updated);
-      setRoomData(updated);
-    } else {
-      setRoomData(room);
+
+    const myEntry = {
+      userId: localUserId,
+      displayName: profile?.displayName || 'Student',
+      avatarId: profile?.avatarId || 'memo-blue',
+      score: 0,
+      lastPoints: 0,
+      lastCorrect: false,
+      lastAnsweredIndex: -1,
+      isBot: false
+    };
+
+    // Broadcast join event to Host via cross-device cloud relay
+    publishCloudEvent(pin, { type: 'join', player: myEntry });
+
+    // Also update localStorage if running in the same browser
+    const localRoom = getLocalRoom(pin);
+    if (localRoom) {
+      const players = [...(localRoom.players || [])];
+      if (!players.some((p) => p.userId === localUserId)) {
+        players.push(myEntry);
+        setLocalRoom(pin, { ...localRoom, players, updatedAt: Date.now() });
+      }
     }
+
+    const optimisticPlayers = [...(room.players || [])];
+    if (!optimisticPlayers.some((p) => p.userId === localUserId)) {
+      optimisticPlayers.push(myEntry);
+    }
+
+    setStudentAnsweredIdx(-1);
     setRoomPin(pin);
+    setRoomData({ ...room, players: optimisticPlayers });
     setIsJoinModalOpen(false);
     setIsProfileModalOpen(false);
     setRoute('live-student');
   };
 
   const handleStudentSubmitLive = (payload) => {
-    if (!roomData || !roomPin || roomData.status !== 'question') return;
-    const latest = getLocalRoom(roomPin) || roomData;
-    const q = latest.questions[latest.currentIndex];
+    const current = roomDataRef.current;
+    if (!current || !roomPin || current.status !== 'question') return;
+    if (studentAnsweredIdx === current.currentIndex) return;
+
+    const q = current.currentQuestion || current.questions?.[current.currentIndex];
     if (!q) return;
 
     let isCorrect = false;
@@ -1884,23 +2201,53 @@ export default function App() {
       isCorrect = okName && okOrd;
     }
 
-    const elapsed = (Date.now() - (latest.questionStartedAt || Date.now())) / 1000;
+    const elapsed = (Date.now() - (current.questionStartedAt || Date.now())) / 1000;
     const earned = isCorrect ? calculateQuestionPoints(elapsed, 0) : 0;
 
-    const updatedPlayers = (latest.players || []).map((pl) => {
+    setStudentAnsweredIdx(current.currentIndex);
+
+    // Send answer event to Host over cross-device cloud relay
+    publishCloudEvent(roomPin, {
+      type: 'answer',
+      userId: localUserId,
+      displayName: profile?.displayName || 'Student',
+      avatarId: profile?.avatarId || 'memo-blue',
+      questionIndex: current.currentIndex,
+      isCorrect,
+      earned
+    });
+
+    // Update optimistic student view & same-browser storage
+    const updatedPlayers = (current.players || []).map((pl) => {
       if (pl.userId !== localUserId) return pl;
       return {
         ...pl,
         score: (pl.score || 0) + earned,
         lastPoints: earned,
         lastCorrect: isCorrect,
-        lastAnsweredIndex: latest.currentIndex
+        lastAnsweredIndex: current.currentIndex
       };
     });
 
-    const updated = { ...latest, players: updatedPlayers };
-    setLocalRoom(roomPin, updated);
-    setRoomData(updated);
+    const optimisticRoom = { ...current, players: updatedPlayers, updatedAt: Date.now() };
+    setRoomData(optimisticRoom);
+
+    const localRoom = getLocalRoom(roomPin);
+    if (localRoom) {
+      const localPlayers = (localRoom.players || []).map((pl) =>
+        pl.userId === localUserId
+          ? {
+              ...pl,
+              score: (pl.score || 0) + earned,
+              lastPoints: earned,
+              lastCorrect: isCorrect,
+              lastAnsweredIndex: current.currentIndex
+            }
+          : pl
+      );
+      setLocalRoom(roomPin, { ...localRoom, players: localPlayers, updatedAt: Date.now() });
+    }
+
     setLiveTypeName('');
     setLiveTypeOrder('');
     if (earned > 0) addPoints(earned);
@@ -1959,6 +2306,9 @@ export default function App() {
             <span className="bg-[#FCAF17] text-[#3B2667] font-black px-3.5 py-1.5 rounded-xl text-sm uppercase tracking-wider">
               PIN: {roomPin}
             </span>
+            <span className={`px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider ${cloudConnected ? 'bg-[#9ACA3C]/25 text-[#9ACA3C]' : 'bg-white/15 text-purple-200'}`}>
+              {cloudConnected ? 'Live Cloud Online' : 'Connecting Cloud...'}
+            </span>
             <span className="text-[#27AAE1] font-bold text-sm md:text-base hidden sm:inline">
               {roomData.categoryTitle}
             </span>
@@ -1979,7 +2329,7 @@ export default function App() {
         {roomData.status === 'lobby' && (
           <div className="flex-1 flex flex-col items-center justify-center max-w-4xl mx-auto w-full text-center">
             <div className="text-[#27AAE1] text-xl md:text-2xl font-bold uppercase tracking-widest mb-2">
-              Join with Quiz PIN
+              Join from any phone or laptop with Quiz PIN
             </div>
             <div className="bg-white text-[#583F99] text-6xl md:text-8xl font-black px-10 py-5 rounded-3xl shadow-2xl tracking-[0.15em] mb-4 border-4 border-[#FCAF17]">
               {roomPin}
@@ -1992,7 +2342,7 @@ export default function App() {
               </div>
               {safePlayers.length === 0 ? (
                 <div className="text-purple-200 text-lg py-2">
-                  Open a second tab and join with PIN {roomPin}, or click "+ Add Demo Students" below to test!
+                  Students can open Profile → Join Live Quiz on their phone or laptop and enter PIN {roomPin}!
                 </div>
               ) : (
                 <div className="flex flex-wrap justify-center gap-3">
@@ -2054,10 +2404,10 @@ export default function App() {
 
             <div className="flex flex-col items-center my-4 text-center">
               <h2 className="text-3xl md:text-4xl font-extrabold mb-4">{currentQ.prompt}</h2>
-              {currentQ.imageUrl && (
-                <img
-                  src={currentQ.imageUrl}
-                  alt="President"
+              {(currentQ.imageUrl || currentQ.presNum) && currentQ.inputType !== 'type-name' && (
+                <PresidentPortrait
+                  num={currentQ.presNum}
+                  imageUrl={currentQ.imageUrl}
                   className="w-40 h-52 md:w-48 md:h-60 object-cover object-top rounded-2xl border-4 border-white shadow-xl"
                 />
               )}
@@ -2189,15 +2539,16 @@ export default function App() {
   // LIVE STUDENT SCREEN
   if (route === 'live-student' && roomData) {
     const myPlayer = (roomData.players || []).find((p) => p.userId === localUserId);
-    const currentQ = roomData.questions[roomData.currentIndex];
-    const hasAnsweredCurrent = myPlayer?.lastAnsweredIndex === roomData.currentIndex;
+    const currentQ = roomData.currentQuestion || roomData.questions?.[roomData.currentIndex];
+    const hasAnsweredCurrent =
+      studentAnsweredIdx === roomData.currentIndex || myPlayer?.lastAnsweredIndex === roomData.currentIndex;
 
     return (
       <div className="min-h-screen bg-[#F5F3FA] flex flex-col font-sans">
         <div className="bg-[#583F99] text-white px-4 py-3 flex items-center justify-between shadow-md">
           <div className="flex items-center gap-2">
             <ProfileAvatar avatarId={myPlayer?.avatarId || profile?.avatarId} size={32} />
-            <span className="font-extrabold">{myPlayer?.displayName || 'Student'}</span>
+            <span className="font-extrabold">{myPlayer?.displayName || profile?.displayName || 'Student'}</span>
           </div>
           <div className="flex items-center gap-3">
             <span className="bg-[#FCAF17] text-[#3B2667] font-black px-3 py-1 rounded-xl">
@@ -2354,8 +2705,8 @@ export default function App() {
             </p>
 
             <div className="bg-[#27AAE1]/10 border-2 border-[#27AAE1]/40 text-[#3B2667] p-3.5 rounded-2xl mb-5 text-center text-sm md:text-base">
-              <strong>Live Preview Mode:</strong> Click a category below, then tap{' '}
-              <strong>+ Add Demo Students</strong> in the lobby (or join from a second tab) to test the live quiz!
+              <strong>Live Cross-Device Mode:</strong> Students on any phone, tablet, or laptop can open{' '}
+              <strong>Profile → Join Live Quiz</strong> and enter your 6-digit PIN!
             </div>
 
             <div className="flex flex-col gap-4">
@@ -2492,7 +2843,7 @@ export default function App() {
     );
   }
 
-  // SPEED MATH TRACK MENU
+  // SPEED MATH TRACK MENU (LOCKED — DO NOT EDIT WITHOUT PERMISSION)
   if (route === 'speed-math-menu') {
     return (
       <div className="min-h-screen bg-[#F5F3FA] flex flex-col font-sans">
@@ -2756,7 +3107,7 @@ export default function App() {
     );
   }
 
-  // HUMAN CALENDAR MENU
+  // HUMAN CALENDAR MENU (LOCKED — Speed Math Section)
   if (route === 'human-calendar-menu') {
     return (
       <div className="min-h-screen bg-[#F5F3FA] flex flex-col font-sans">
@@ -2832,7 +3183,7 @@ export default function App() {
     );
   }
 
-  // HUMAN CALENDAR YEARS RANGE MENU
+  // HUMAN CALENDAR YEARS RANGE MENU (LOCKED — Speed Math Section)
   if (route === 'hc-years-menu') {
     const ranges = [
       { label: '1 – 25', bounds: [1, 25], color: 'bg-[#583F99] border-[#3B2667] text-white' },
@@ -3139,10 +3490,10 @@ export default function App() {
                 <>
                   {(quizConfig.mode === 'easy' || quizConfig.mode === 'hard') && (
                     <div className="mb-5 bg-white p-2 rounded-2xl shadow-lg border-2 border-[#27AAE1]/30">
-                      <img
-                        src={currentQuestion.imageUrl}
-                        alt="President Portrait"
-                        loading="eager"
+                      <PresidentPortrait
+                        num={currentQuestion.num}
+                        correctName={currentQuestion.correctName}
+                        imageUrl={currentQuestion.imageUrl}
                         className="w-48 h-60 md:w-56 md:h-72 object-cover rounded-xl bg-gray-100 object-top"
                       />
                     </div>
@@ -3190,7 +3541,6 @@ export default function App() {
 
             {/* ANSWER INPUT AREA */}
             <div className="w-full mt-4">
-              {/* PEG, Presidents Medium, Human Calendar: Single Input */}
               {(quizConfig.type === 'peg' ||
                 (quizConfig.type === 'presidents' && quizConfig.mode === 'medium') ||
                 quizConfig.type === 'human-calendar') && (
@@ -3237,7 +3587,6 @@ export default function App() {
                 </form>
               )}
 
-              {/* Presidents Easy: Multiple Choice */}
               {quizConfig.type === 'presidents' && quizConfig.mode === 'easy' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
                   {currentOptions.map((opt, i) => (
@@ -3253,7 +3602,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* Presidents Hard: Double Input */}
               {quizConfig.type === 'presidents' && quizConfig.mode === 'hard' && (
                 <form
                   onSubmit={handlePresidentsHardSubmit}
